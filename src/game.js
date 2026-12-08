@@ -7,23 +7,30 @@ class GameScene extends Phaser.Scene {
   }
 
   create() {
+    this.W = this.scale.width;
+    this.H = this.scale.height;
+
     this.score = 0;
     this.bestScore = 0;
     this.gameOver = false;
 
+    this.gravity = 1500;
+    this.normalGravity = 1500;
     this.velocityY = 0;
-    this.gravity = 1400;
-    this.jumpPower = -650;
-    this.playerSpeed = 300;
+    this.jumpPower = -760;
+    this.playerSpeed = 390;
     this.grounded = false;
 
-    this.obstacles = [];
-    this.bananas = [];
-    this.platforms = [];
-
     this.difficultyLevel = 1;
-    this.obstacleDelay = 1100;
     this.obstacleSpeedMultiplier = 1;
+    this.obstacleDelay = 1500;
+
+    this.platforms = [];
+    this.fruits = [];
+    this.obstacles = [];
+
+    this.earthquakeActive = false;
+    this.zeroGravityActive = false;
 
     this.keys = this.input.keyboard.addKeys({
       LEFT: 'LEFT',
@@ -35,55 +42,251 @@ class GameScene extends Phaser.Scene {
       W: 'W'
     });
 
-    this.cameras.main.setBackgroundColor('#10152b');
+    this.background = this.add.graphics();
+    this.drawBackground();
 
-    // 별 배경
-    for (let i = 0; i < 85; i++) {
-      const star = this.add.circle(
-        Phaser.Math.Between(0, 480),
-        Phaser.Math.Between(0, 760),
-        Phaser.Math.Between(1, 3),
-        0xffffff
-      );
+    this.createPlatforms();
+    this.createPlayer();
+    this.createUI();
 
-      star.setAlpha(Phaser.Math.FloatBetween(0.2, 0.8));
+    this.spawnRandomFruit();
+    this.startObstacleTimer();
+    this.startEventTimer();
 
-      this.tweens.add({
-        targets: star,
-        alpha: 0.15,
-        duration: Phaser.Math.Between(700, 1800),
-        yoyo: true,
-        repeat: -1
-      });
+    this.scoreTimer = this.time.addEvent({
+      delay: 2000,
+      loop: true,
+      callback: () => {
+        if (!this.gameOver) this.addScore(1);
+      }
+    });
+
+    this.scale.on('resize', this.handleResize, this);
+
+    this.input.keyboard.on('keydown-ENTER', () => {
+      if (this.gameOver) this.scene.restart();
+    });
+  }
+
+  // -----------------------------
+  // 배경 및 테마
+  // -----------------------------
+
+  getTheme(level) {
+    if (level <= 3) {
+      return {
+        name: 'TROPICAL FOREST',
+        sky: 0x164e42,
+        ground: 0x315c32,
+        platform: 0x397c45,
+        top: 0x8bd45b,
+        accent: 0xffd166
+      };
     }
 
-    // 달과 산
-    this.add.circle(400, 100, 38, 0xffe6a3);
-    this.add.circle(415, 88, 38, 0x10152b);
+    if (level <= 6) {
+      return {
+        name: 'DESERT PYRAMID',
+        sky: 0xc8793e,
+        ground: 0x8c482c,
+        platform: 0xa86a39,
+        top: 0xf2c078,
+        accent: 0xffe19a
+      };
+    }
 
-    const mountains = this.add.graphics();
-    mountains.fillStyle(0x182b48, 1);
-    mountains.fillTriangle(0, 650, 120, 390, 250, 650);
-    mountains.fillTriangle(180, 650, 340, 420, 480, 650);
+    if (level <= 9) {
+      return {
+        name: 'OUTER SPACE',
+        sky: 0x10102f,
+        ground: 0x28204f,
+        platform: 0x484078,
+        top: 0x8b83d8,
+        accent: 0x8ceaff
+      };
+    }
 
-    // 바닥과 발판
-    this.add.rectangle(240, 785, 480, 30, 0x183b3a);
+    return {
+      name: 'VOLCANIC WORLD',
+      sky: 0x35121c,
+      ground: 0x541c20,
+      platform: 0x73312b,
+      top: 0xff7545,
+      accent: 0xffc05c
+    };
+  }
 
-    this.createPlatform(240, 750, 480);
-    this.createPlatform(110, 625, 135);
-    this.createPlatform(350, 510, 140);
-    this.createPlatform(125, 390, 130);
-    this.createPlatform(355, 275, 145);
-    this.createPlatform(230, 155, 125);
+  drawBackground() {
+    const theme = this.getTheme(this.difficultyLevel);
 
-    // 원숭이 캐릭터
-    this.player = this.add.container(100, 700);
+    this.currentTheme = theme;
+
+    this.background.clear();
+    this.background.fillStyle(theme.sky, 1);
+    this.background.fillRect(0, 0, this.W, this.H);
+
+    // 테마별 장식
+    if (this.difficultyLevel <= 3) {
+      // 열대우림
+      for (let i = 0; i < 12; i++) {
+        const x = (i / 12) * this.W;
+        const y = Phaser.Math.Between(40, this.H * 0.55);
+
+        this.background.fillStyle(0x0c392d, 0.65);
+        this.background.fillCircle(x, y, Phaser.Math.Between(35, 75));
+      }
+
+      for (let i = 0; i < 8; i++) {
+        const x = Phaser.Math.Between(0, this.W);
+        const y = Phaser.Math.Between(0, this.H * 0.7);
+
+        this.background.fillStyle(0x75bd53, 0.25);
+        this.background.fillEllipse(x, y, 18, 65);
+      }
+    } else if (this.difficultyLevel <= 6) {
+      // 사막과 피라미드
+      this.background.fillStyle(0xffd18b, 0.5);
+      this.background.fillCircle(this.W * 0.78, this.H * 0.2, 48);
+
+      this.background.fillStyle(0x9c552f, 1);
+      this.background.fillTriangle(
+        this.W * 0.12, this.H * 0.68,
+        this.W * 0.3, this.H * 0.28,
+        this.W * 0.48, this.H * 0.68
+      );
+
+      this.background.fillStyle(0xc18a4f, 1);
+      this.background.fillTriangle(
+        this.W * 0.48, this.H * 0.68,
+        this.W * 0.68, this.H * 0.35,
+        this.W * 0.88, this.H * 0.68
+      );
+    } else if (this.difficultyLevel <= 9) {
+      // 우주
+      for (let i = 0; i < 100; i++) {
+        const x = Phaser.Math.Between(0, this.W);
+        const y = Phaser.Math.Between(0, this.H);
+
+        this.background.fillStyle(0xffffff, Phaser.Math.FloatBetween(0.2, 0.9));
+        this.background.fillCircle(x, y, Phaser.Math.Between(1, 3));
+      }
+
+      this.background.fillStyle(0x6c4ccf, 0.25);
+      this.background.fillCircle(this.W * 0.78, this.H * 0.25, 85);
+
+      this.background.fillStyle(0x24204e, 0.8);
+      this.background.fillCircle(this.W * 0.78, this.H * 0.25, 55);
+    } else {
+      // 화산
+      this.background.fillStyle(0x681d22, 1);
+      this.background.fillTriangle(
+        0, this.H * 0.72,
+        this.W * 0.25, this.H * 0.22,
+        this.W * 0.5, this.H * 0.72
+      );
+
+      this.background.fillStyle(0x9e3024, 1);
+      this.background.fillTriangle(
+        this.W * 0.35, this.H * 0.72,
+        this.W * 0.65, this.H * 0.18,
+        this.W, this.H * 0.72
+      );
+
+      this.background.fillStyle(0xff7138, 0.5);
+      this.background.fillCircle(this.W * 0.5, this.H * 0.76, 35);
+    }
+
+    this.background.fillStyle(theme.ground, 1);
+    this.background.fillRect(0, this.H - 25, this.W, 25);
+  }
+
+  changeTheme() {
+    this.drawBackground();
+
+    const theme = this.currentTheme;
+
+    this.platforms.forEach(platform => {
+      platform.body.setFillStyle(theme.platform);
+      platform.top.setFillStyle(theme.top);
+    });
+
+    this.cameras.main.flash(450, 255, 255, 255, false);
+  }
+
+  // -----------------------------
+  // 발판
+  // -----------------------------
+
+  createPlatforms() {
+    this.platforms.forEach(p => p.container.destroy());
+    this.platforms = [];
+
+    const positions = [
+      [0.50, 0.88, 0.28],
+      [0.18, 0.74, 0.15],
+      [0.43, 0.64, 0.16],
+      [0.76, 0.54, 0.17],
+      [0.25, 0.44, 0.16],
+      [0.58, 0.34, 0.17],
+      [0.85, 0.24, 0.14],
+      [0.35, 0.15, 0.17]
+    ];
+
+    positions.forEach((item, index) => {
+      const x = this.W * item[0];
+      const y = this.H * item[1];
+      const width = Math.max(110, this.W * item[2]);
+
+      this.createPlatform(x, y, width);
+    });
+
+    // 바닥 발판
+    this.createPlatform(this.W / 2, this.H - 25, this.W);
+  }
+
+  createPlatform(x, y, width) {
+    const theme = this.currentTheme;
+
+    const container = this.add.container(x, y);
+
+    const body = this.add.rectangle(
+      0, 0, width, 17, theme.platform
+    );
+
+    const top = this.add.rectangle(
+      0, -7, width, 6, theme.top
+    );
+
+    container.add([body, top]);
+
+    this.platforms.push({
+      x,
+      y,
+      width,
+      height: 17,
+      container,
+      body,
+      top
+    });
+  }
+
+  // -----------------------------
+  // 원숭이 캐릭터
+  // -----------------------------
+
+  createPlayer() {
+    this.player = this.add.container(
+      this.W * 0.5,
+      this.H * 0.82
+    );
 
     this.player.add([
       this.add.rectangle(-17, -13, 12, 14, 0x7a4328),
       this.add.rectangle(17, -13, 12, 14, 0x7a4328),
+
       this.add.rectangle(-17, -13, 5, 7, 0xd99a68),
       this.add.rectangle(17, -13, 5, 7, 0xd99a68),
+
       this.add.rectangle(0, -12, 30, 27, 0x8b4f2d),
 
       this.add.rectangle(0, -7, 21, 17, 0xf0c18a),
@@ -91,19 +294,21 @@ class GameScene extends Phaser.Scene {
 
       this.add.rectangle(-6, -12, 4, 5, 0xffffff),
       this.add.rectangle(6, -12, 4, 5, 0xffffff),
+
       this.add.rectangle(-6, -12, 2, 3, 0x21160f),
       this.add.rectangle(6, -12, 2, 3, 0x21160f),
+
       this.add.rectangle(0, -3, 4, 3, 0x5a3020),
 
       this.add.rectangle(0, 13, 23, 22, 0x8b4f2d),
       this.add.rectangle(-15, 12, 7, 17, 0x8b4f2d),
       this.add.rectangle(15, 12, 7, 17, 0x8b4f2d),
+
       this.add.rectangle(-7, 27, 8, 7, 0x5a3020),
       this.add.rectangle(7, 27, 8, 7, 0x5a3020),
       this.add.rectangle(0, 15, 12, 12, 0xf0c18a)
     ]);
 
-    // 원숭이 꼬리
     const tail = this.add.graphics();
     tail.lineStyle(5, 0x8b4f2d, 1);
     tail.beginPath();
@@ -122,25 +327,13 @@ class GameScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1
     });
+  }
 
-    // 점수 UI
-    this.scoreText = this.add.text(18, 18, 'SCORE: 0', {
-      fontSize: '23px',
-      color: '#ffffff',
-      fontStyle: 'bold'
-    });
+  // -----------------------------
+  // 점수 UI
+  // -----------------------------
 
-    this.levelText = this.add.text(18, 50, 'LEVEL: 1', {
-      fontSize: '16px',
-      color: '#8df0a5',
-      fontStyle: 'bold'
-    });
-
-    this.add.text(18, 73, 'BANANA = +5', {
-      fontSize: '14px',
-      color: '#ffe16b'
-    });
-
+  createUI() {
     try {
       this.bestScore = Number(
         localStorage.getItem('monkeyBest') || 0
@@ -149,82 +342,86 @@ class GameScene extends Phaser.Scene {
       this.bestScore = 0;
     }
 
+    this.scoreText = this.add.text(25, 20, 'SCORE: 0', {
+      fontSize: '25px',
+      color: '#ffffff',
+      fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 4
+    }).setScrollFactor(0);
+
+    this.levelText = this.add.text(25, 55, 'LEVEL: 1', {
+      fontSize: '19px',
+      color: '#8df0a5',
+      fontStyle: 'bold',
+      stroke: '#000000',
+      strokeThickness: 3
+    }).setScrollFactor(0);
+
     this.bestText = this.add.text(
-      18, 95, 'BEST: ' + this.bestScore,
+      25, 83, 'BEST: ' + this.bestScore,
       {
-        fontSize: '14px',
-        color: '#b8d9ff'
+        fontSize: '17px',
+        color: '#ffe6a3',
+        stroke: '#000000',
+        strokeThickness: 3
       }
-    );
+    ).setScrollFactor(0);
 
-    // 모바일 점프 버튼
-    this.add.circle(410, 700, 48, 0xffd447, 0.9)
-      .setStrokeStyle(4, 0xffffff);
-
-    this.add.text(410, 700, 'JUMP', {
-      fontSize: '18px',
-      color: '#242424',
-      fontStyle: 'bold'
-    }).setOrigin(0.5);
-
-    this.add.text(240, 755, 'MOVE: A / D OR ARROWS', {
-      fontSize: '13px',
-      color: '#ffffff'
-    }).setOrigin(0.5);
-
-    this.input.on('pointerdown', (pointer) => {
-      if (this.gameOver) {
-        this.scene.restart();
-        return;
+    this.themeText = this.add.text(
+      25, 112, this.currentTheme.name,
+      {
+        fontSize: '15px',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 3
       }
+    ).setScrollFactor(0);
 
-      if (pointer.x > 340 && pointer.y > 620) {
-        this.jump();
+    this.noticeText = this.add.text(
+      this.W / 2, 90, '',
+      {
+        fontSize: '30px',
+        color: '#ffffff',
+        fontStyle: 'bold',
+        stroke: '#000000',
+        strokeThickness: 5
       }
-    });
+    ).setOrigin(0.5).setScrollFactor(0);
+  }
 
-    // 처음 바나나 하나 생성
-    this.spawnRandomBanana();
+  showNotice(message, color = '#ffffff') {
+    this.noticeText.setText(message);
+    this.noticeText.setColor(color);
+    this.noticeText.setAlpha(1);
 
-    // 장애물 타이머
-    this.startObstacleTimer();
+    this.tweens.killTweensOf(this.noticeText);
 
-    // 2초마다 생존 점수 +1
-    this.scoreTimer = this.time.addEvent({
-      delay: 2000,
-      callback: () => {
-        if (!this.gameOver) this.addScore(1);
-      },
-      loop: true
+    this.tweens.add({
+      targets: this.noticeText,
+      alpha: 0,
+      delay: 1300,
+      duration: 600
     });
   }
 
-  createPlatform(x, y, width) {
-    const platform = this.add.container(x, y);
-
-    platform.add([
-      this.add.rectangle(0, 0, width, 20, 0x28745a),
-      this.add.rectangle(0, -7, width, 7, 0x73c66b)
-    ]);
-
-    this.platforms.push({
-      x,
-      y,
-      width,
-      height: 20
-    });
-  }
-
-  jump() {
-    if (this.gameOver || !this.grounded) return;
-
-    this.velocityY = this.jumpPower;
-    this.grounded = false;
-  }
+  // -----------------------------
+  // 점수 및 레벨
+  // -----------------------------
 
   addScore(amount) {
     this.score += amount;
     this.scoreText.setText('SCORE: ' + this.score);
+
+    if (this.score > this.bestScore) {
+      this.bestScore = this.score;
+      this.bestText.setText('BEST: ' + this.bestScore);
+
+      try {
+        localStorage.setItem('monkeyBest', String(this.bestScore));
+      } catch (error) {}
+    }
+
     this.updateDifficulty();
   }
 
@@ -234,46 +431,170 @@ class GameScene extends Phaser.Scene {
       1 + Math.floor(this.score / 15)
     );
 
-    if (newLevel !== this.difficultyLevel) {
-      this.difficultyLevel = newLevel;
+    if (newLevel === this.difficultyLevel) return;
 
-      this.levelText.setText('LEVEL: ' + newLevel);
-      this.cameras.main.shake(120, 0.002);
+    this.difficultyLevel = newLevel;
 
-      const notice = this.add.text(
-        240, 250, 'LEVEL ' + newLevel + '!',
-        {
-          fontSize: '30px',
-          color: '#ffe16b',
-          fontStyle: 'bold',
-          stroke: '#40220e',
-          strokeThickness: 5
-        }
-      ).setOrigin(0.5);
+    this.levelText.setText('LEVEL: ' + newLevel);
+    this.obstacleSpeedMultiplier = 1 + (newLevel - 1) * 0.12;
+    this.obstacleDelay = Math.max(550, 1500 - (newLevel - 1) * 90);
 
-      this.tweens.add({
-        targets: notice,
-        y: 210,
-        alpha: 0,
-        duration: 900,
-        onComplete: () => notice.destroy()
-      });
-
-      this.obstacleDelay = Math.max(
-        420,
-        1100 - (newLevel - 1) * 75
-      );
-
-      this.obstacleSpeedMultiplier =
-        1 + (newLevel - 1) * 0.13;
-
-      if (this.obstacleTimer) {
-        this.obstacleTimer.remove();
-      }
-
-      this.startObstacleTimer();
+    if (this.obstacleTimer) {
+      this.obstacleTimer.remove();
     }
+
+    this.startObstacleTimer();
+
+    this.changeTheme();
+    this.themeText.setText(this.currentTheme.name);
+
+    this.showNotice('LEVEL ' + newLevel + '!', '#ffe16b');
   }
+
+  // -----------------------------
+  // 과일 생성 및 획득
+  // -----------------------------
+
+  createFruit(x, y, type) {
+    const fruit = this.add.container(x, y);
+    const art = this.add.graphics();
+
+    if (type === 'banana') {
+      // 바나나
+      art.fillStyle(0xffdf45, 1);
+      art.fillEllipse(0, 0, 27, 15);
+      art.fillStyle(0x8b4f2d, 1);
+      art.fillRect(-12, -8, 5, 5);
+      art.fillRect(8, 5, 5, 4);
+    }
+
+    if (type === 'coconut') {
+      // 코코넛
+      art.fillStyle(0x8b542e, 1);
+      art.fillCircle(0, 0, 14);
+      art.fillStyle(0x5a321d, 1);
+      art.fillCircle(-4, -4, 2);
+      art.fillCircle(4, -4, 2);
+      art.fillCircle(0, 4, 2);
+    }
+
+    if (type === 'pineapple') {
+      // 파인애플
+      art.fillStyle(0x65b94a, 1);
+      art.fillTriangle(-5, -10, -11, -24, 0, -13);
+      art.fillTriangle(0, -10, 3, -27, 6, -12);
+      art.fillTriangle(5, -10, 15, -22, 10, -7);
+
+      art.fillStyle(0xffc52e, 1);
+      art.fillEllipse(0, 3, 20, 28);
+
+      art.lineStyle(2, 0xb77b18, 1);
+      art.beginPath();
+      art.moveTo(-7, -5);
+      art.lineTo(7, 11);
+      art.moveTo(7, -5);
+      art.lineTo(-7, 11);
+      art.strokePath();
+    }
+
+    fruit.add(art);
+    fruit.fruitType = type;
+
+    this.tweens.add({
+      targets: fruit,
+      y: y - 10,
+      angle: 8,
+      duration: 750,
+      yoyo: true,
+      repeat: -1
+    });
+
+    this.fruits.push(fruit);
+  }
+
+  spawnRandomFruit() {
+    if (this.gameOver || !this.player) return;
+
+    const available = this.platforms.filter(
+      p => p.width > 70 && p.y < this.H - 40
+    );
+
+    if (available.length === 0) return;
+
+    const platform = Phaser.Utils.Array.GetRandom(available);
+
+    const x = Phaser.Math.Between(
+      Math.ceil(platform.x - platform.width / 2 + 20),
+      Math.floor(platform.x + platform.width / 2 - 20)
+    );
+
+    const y = platform.y - 35;
+
+    const distance = Phaser.Math.Distance.Between(
+      x, y, this.player.x, this.player.y
+    );
+
+    if (distance < 100) {
+      this.time.delayedCall(700, () => this.spawnRandomFruit());
+      return;
+    }
+
+    // 바나나가 가장 흔하고 파인애플은 희귀
+    const roll = Math.random();
+
+    let type = 'banana';
+
+    if (roll > 0.88) {
+      type = 'pineapple';
+    } else if (roll > 0.65) {
+      type = 'coconut';
+    }
+
+    this.createFruit(x, y, type);
+  }
+
+  collectFruit(fruit) {
+    const points = {
+      banana: 5,
+      coconut: 3,
+      pineapple: 7
+    };
+
+    const amount = points[fruit.fruitType];
+    const x = fruit.x;
+    const y = fruit.y;
+
+    this.addScore(amount);
+
+    const effect = this.add.text(
+      x, y - 20, '+' + amount,
+      {
+        fontSize: '24px',
+        color: '#ffe34d',
+        fontStyle: 'bold',
+        stroke: '#40220e',
+        strokeThickness: 4
+      }
+    ).setOrigin(0.5);
+
+    this.tweens.add({
+      targets: effect,
+      y: y - 60,
+      alpha: 0,
+      duration: 700,
+      onComplete: () => effect.destroy()
+    });
+
+    fruit.destroy();
+
+    this.time.delayedCall(1800, () => {
+      this.spawnRandomFruit();
+    });
+  }
+
+  // -----------------------------
+  // 장애물
+  // -----------------------------
 
   startObstacleTimer() {
     this.obstacleTimer = this.time.addEvent({
@@ -284,101 +605,26 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  // 바나나 그리기
-  createBanana(x, y) {
-    const banana = this.add.container(x, y);
-    const art = this.add.graphics();
-
-    // Phaser.Geom.Point 대신 일반 좌표 객체 사용
-    art.fillStyle(0xffdf45, 1);
-
-    art.fillPoints([
-      { x: -10, y: -10 },
-      { x: -3, y: -15 },
-      { x: 5, y: -13 },
-      { x: 12, y: -5 },
-      { x: 14, y: 4 },
-      { x: 8, y: 12 },
-      { x: 0, y: 14 },
-      { x: -7, y: 10 },
-      { x: 1, y: 7 },
-      { x: 7, y: 2 },
-      { x: 5, y: -5 },
-      { x: 0, y: -9 }
-    ], true);
-
-    art.fillStyle(0x8b4f2d, 1);
-    art.fillRect(-12, -12, 5, 4);
-    art.fillRect(7, 10, 5, 4);
-
-    banana.add(art);
-
-    this.tweens.add({
-      targets: banana,
-      y: y - 9,
-      angle: 8,
-      duration: 700,
-      yoyo: true,
-      repeat: -1
-    });
-
-    this.bananas.push(banana);
-  }
-
-  // 무작위 발판에 바나나 생성
-  spawnRandomBanana() {
-    if (this.gameOver || !this.player) return;
-
-    const availablePlatforms = this.platforms.filter(
-      platform => platform.width > 50
-    );
-
-    const platform = Phaser.Utils.Array.GetRandom(
-      availablePlatforms
-    );
-
-    const x = Phaser.Math.Between(
-      Math.ceil(platform.x - platform.width / 2 + 20),
-      Math.floor(platform.x + platform.width / 2 - 20)
-    );
-
-    const y = platform.y - 35;
-
-    // 원숭이와 너무 가까운 위치는 피하기
-    const distance = Phaser.Math.Distance.Between(
-      x, y,
-      this.player.x, this.player.y
-    );
-
-    if (distance < 100) {
-      this.time.delayedCall(500, () => {
-        this.spawnRandomBanana();
-      });
-      return;
-    }
-
-    this.createBanana(x, y);
-  }
-
-  // 장애물 생성
   spawnObstacle() {
     if (this.gameOver || !this.player) return;
 
     const side = Phaser.Math.Between(0, 3);
-    let x, y;
+
+    let x;
+    let y;
 
     if (side === 0) {
       x = -30;
-      y = Phaser.Math.Between(100, 700);
+      y = Phaser.Math.Between(100, this.H - 100);
     } else if (side === 1) {
-      x = 510;
-      y = Phaser.Math.Between(100, 700);
+      x = this.W + 30;
+      y = Phaser.Math.Between(100, this.H - 100);
     } else if (side === 2) {
-      x = Phaser.Math.Between(30, 450);
+      x = Phaser.Math.Between(30, this.W - 30);
       y = -30;
     } else {
-      x = Phaser.Math.Between(30, 450);
-      y = 830;
+      x = Phaser.Math.Between(30, this.W - 30);
+      y = this.H + 30;
     }
 
     const obstacle = this.add.container(x, y);
@@ -399,12 +645,11 @@ class GameScene extends Phaser.Scene {
     ]);
 
     const angle = Phaser.Math.Angle.Between(
-      x, y,
-      this.player.x, this.player.y
+      x, y, this.player.x, this.player.y
     );
 
     const speed =
-      Phaser.Math.Between(180, 290) *
+      Phaser.Math.Between(150, 240) *
       this.obstacleSpeedMultiplier;
 
     obstacle.velocityX = Math.cos(angle) * speed;
@@ -414,10 +659,133 @@ class GameScene extends Phaser.Scene {
     this.obstacles.push(obstacle);
   }
 
+  // -----------------------------
+  // 랜덤 이벤트
+  // -----------------------------
+
+  startEventTimer() {
+    this.eventTimer = this.time.addEvent({
+      delay: Phaser.Math.Between(12000, 20000),
+      callback: () => {
+        if (this.gameOver) return;
+
+        if (Math.random() < 0.5) {
+          this.startEarthquake();
+        } else {
+          this.startZeroGravity();
+        }
+
+        this.eventTimer.delay = Phaser.Math.Between(15000, 24000);
+      },
+      loop: true
+    });
+  }
+
+  startEarthquake() {
+    if (this.earthquakeActive || this.gameOver) return;
+
+    this.earthquakeActive = true;
+
+    const duration = Phaser.Math.Between(2000, 4000);
+
+    this.showNotice('EARTHQUAKE!', '#ff7755');
+    this.cameras.main.shake(duration, 0.008);
+
+    // 먼지 효과
+    const dust = this.add.particles(0, 0, 'dust', {
+      x: { min: 0, max: this.W },
+      y: this.H - 30,
+      speed: { min: 30, max: 120 },
+      angle: { min: 220, max: 320 },
+      scale: { start: 0.7, end: 0 },
+      lifespan: 700,
+      quantity: 3,
+      frequency: 80,
+      tint: 0xd5b18a
+    });
+
+    this.time.delayedCall(duration, () => {
+      dust.destroy();
+      this.earthquakeActive = false;
+    });
+  }
+
+  startZeroGravity() {
+    if (this.zeroGravityActive || this.gameOver) return;
+
+    this.zeroGravityActive = true;
+
+    const duration = Phaser.Math.Between(5000, 10000);
+
+    this.gravity = 350;
+    this.jumpPower = -850;
+
+    this.showNotice('ZERO GRAVITY!', '#8ceaff');
+
+    this.cameras.main.flash(350, 100, 180, 255, false);
+
+    const particles = this.add.particles(0, 0, 'spaceDust', {
+      x: { min: 0, max: this.W },
+      y: { min: 0, max: this.H },
+      speed: { min: 10, max: 45 },
+      angle: { min: 0, max: 360 },
+      scale: { start: 0.6, end: 0 },
+      lifespan: 1800,
+      quantity: 2,
+      frequency: 100,
+      tint: 0x9ceaff
+    });
+
+    this.time.delayedCall(duration, () => {
+      this.gravity = this.normalGravity;
+      this.jumpPower = -760;
+      this.zeroGravityActive = false;
+      particles.destroy();
+
+      this.showNotice('NORMAL GRAVITY', '#ffffff');
+    });
+  }
+
+  // -----------------------------
+  // 점프
+  // -----------------------------
+
+  jump() {
+    if (this.gameOver || !this.grounded) return;
+
+    this.velocityY = this.jumpPower;
+    this.grounded = false;
+  }
+
+  // -----------------------------
+  // 화면 크기 변경
+  // -----------------------------
+
+  handleResize(gameSize) {
+    this.W = gameSize.width;
+    this.H = gameSize.height;
+
+    this.drawBackground();
+    this.createPlatforms();
+
+    this.player.x = Phaser.Math.Clamp(
+      this.player.x, 25, this.W - 25
+    );
+
+    this.player.y = Math.min(this.player.y, this.H - 80);
+
+    this.themeText.setText(this.currentTheme.name);
+  }
+
+  // -----------------------------
+  // 게임 업데이트
+  // -----------------------------
+
   update(time, delta) {
     if (this.gameOver) return;
 
     const dt = Math.min(delta / 1000, 0.04);
+
     const previousBottom = this.player.y + 18;
 
     // 좌우 이동
@@ -434,10 +802,10 @@ class GameScene extends Phaser.Scene {
     this.player.x += move * this.playerSpeed * dt;
 
     this.player.x = Phaser.Math.Clamp(
-      this.player.x, 20, 460
+      this.player.x, 20, this.W - 20
     );
 
-    // 점프
+    // 점프 키
     if (
       Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
       Phaser.Input.Keyboard.JustDown(this.keys.UP) ||
@@ -446,9 +814,10 @@ class GameScene extends Phaser.Scene {
       this.jump();
     }
 
-    // 중력
+    // 중력 적용
     this.velocityY += this.gravity * dt;
     this.player.y += this.velocityY * dt;
+
     this.grounded = false;
 
     // 발판 착지
@@ -473,55 +842,25 @@ class GameScene extends Phaser.Scene {
     }
 
     // 바닥 착지
-    if (this.player.y + 18 >= 770) {
-      this.player.y = 752;
+    if (this.player.y + 18 >= this.H - 25) {
+      this.player.y = this.H - 43;
       this.velocityY = 0;
       this.grounded = true;
     }
 
-    // 바나나 획득
-    this.bananas = this.bananas.filter((banana) => {
-      if (!banana.active) return false;
+    // 과일 획득
+    this.fruits = this.fruits.filter(fruit => {
+      if (!fruit.active) return false;
 
       const distance = Phaser.Math.Distance.Between(
         this.player.x,
         this.player.y,
-        banana.x,
-        banana.y
+        fruit.x,
+        fruit.y
       );
 
-      if (distance < 34) {
-        this.addScore(5);
-
-        const effect = this.add.text(
-          banana.x,
-          banana.y - 20,
-          '+5',
-          {
-            fontSize: '22px',
-            color: '#ffe34d',
-            fontStyle: 'bold',
-            stroke: '#5a3020',
-            strokeThickness: 4
-          }
-        ).setOrigin(0.5);
-
-        this.tweens.add({
-          targets: effect,
-          y: effect.y - 45,
-          alpha: 0,
-          duration: 650,
-          onComplete: () => effect.destroy()
-        });
-
-        // 바나나 제거
-        banana.destroy();
-
-        // 2초 후 새로운 바나나 생성
-        this.time.delayedCall(2000, () => {
-          this.spawnRandomBanana();
-        });
-
+      if (distance < 35) {
+        this.collectFruit(fruit);
         return false;
       }
 
@@ -529,7 +868,7 @@ class GameScene extends Phaser.Scene {
     });
 
     // 장애물 이동 및 충돌
-    this.obstacles = this.obstacles.filter((obstacle) => {
+    this.obstacles = this.obstacles.filter(obstacle => {
       if (!obstacle.active) return false;
 
       obstacle.x += obstacle.velocityX * dt;
@@ -546,10 +885,10 @@ class GameScene extends Phaser.Scene {
       }
 
       if (
-        obstacle.x < -80 ||
-        obstacle.x > 560 ||
-        obstacle.y < -80 ||
-        obstacle.y > 880
+        obstacle.x < -100 ||
+        obstacle.x > this.W + 100 ||
+        obstacle.y < -100 ||
+        obstacle.y > this.H + 100
       ) {
         obstacle.destroy();
         return false;
@@ -558,11 +897,15 @@ class GameScene extends Phaser.Scene {
       return true;
     });
 
-    // 추락하면 게임 종료
-    if (this.player.y > 850) {
+    // 화면 아래로 추락
+    if (this.player.y > this.H + 80) {
       this.endGame();
     }
   }
+
+  // -----------------------------
+  // 게임 종료 및 재시작
+  // -----------------------------
 
   endGame() {
     if (this.gameOver) return;
@@ -571,64 +914,89 @@ class GameScene extends Phaser.Scene {
 
     if (this.obstacleTimer) this.obstacleTimer.remove();
     if (this.scoreTimer) this.scoreTimer.remove();
+    if (this.eventTimer) this.eventTimer.remove();
 
-    if (this.score > this.bestScore) {
-      this.bestScore = this.score;
+    try {
+      if (this.score > this.bestScore) {
+        this.bestScore = this.score;
+        localStorage.setItem('monkeyBest', String(this.bestScore));
+      }
+    } catch (error) {}
 
-      try {
-        localStorage.setItem(
-          'monkeyBest',
-          String(this.bestScore)
-        );
-      } catch (error) {}
-    }
-
-    this.add.rectangle(
-      240, 400, 400, 250, 0x080d1d, 0.95
+    const overlay = this.add.rectangle(
+      this.W / 2,
+      this.H / 2,
+      this.W,
+      this.H,
+      0x000000,
+      0.65
     );
 
-    this.add.text(240, 335, 'GAME OVER', {
-      fontSize: '38px',
-      color: '#ff6688',
-      fontStyle: 'bold'
-    }).setOrigin(0.5);
+    overlay.setScrollFactor(0);
 
     this.add.text(
-      240, 405, 'SCORE: ' + this.score,
+      this.W / 2,
+      this.H / 2 - 90,
+      'GAME OVER',
       {
-        fontSize: '25px',
-        color: '#ffffff'
+        fontSize: '48px',
+        color: '#ff6688',
+        fontStyle: 'bold',
+        stroke: '#000000',
+        strokeThickness: 5
       }
-    ).setOrigin(0.5);
+    ).setOrigin(0.5).setScrollFactor(0);
 
     this.add.text(
-      240, 450, 'BEST: ' + this.bestScore,
+      this.W / 2,
+      this.H / 2 - 15,
+      'SCORE: ' + this.score,
       {
-        fontSize: '20px',
+        fontSize: '30px',
+        color: '#ffffff',
+        fontStyle: 'bold'
+      }
+    ).setOrigin(0.5).setScrollFactor(0);
+
+    this.add.text(
+      this.W / 2,
+      this.H / 2 + 35,
+      'BEST: ' + this.bestScore,
+      {
+        fontSize: '24px',
         color: '#ffe6a3'
       }
-    ).setOrigin(0.5);
+    ).setOrigin(0.5).setScrollFactor(0);
 
     this.add.text(
-      240, 500, 'CLICK OR PRESS TO RESTART',
+      this.W / 2,
+      this.H / 2 + 105,
+      'PRESS ENTER TO RESTART',
       {
-        fontSize: '15px',
+        fontSize: '19px',
         color: '#b8d9ff'
       }
-    ).setOrigin(0.5);
+    ).setOrigin(0.5).setScrollFactor(0);
+
+    this.input.once('pointerdown', () => {
+      this.scene.restart();
+    });
   }
 }
 
 const config = {
   type: Phaser.AUTO,
-  width: 480,
-  height: 800,
+  parent: 'game-container',
   backgroundColor: '#10152b',
   pixelArt: true,
+
   scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: window.innerWidth,
+    height: window.innerHeight
   },
+
   scene: GameScene
 };
 
